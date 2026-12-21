@@ -183,7 +183,9 @@ def contains_phrase(haystack_norm, needle_norm):
 def quoted_phrases(text):
     text = ascii_text(text)
     out = re.findall(r'"([^"]{3,80})"', text)
-    out += re.findall(r"(?<![A-Za-z])'([^']{3,80}?)'(?![A-Za-z])", text)
+    # Allow internal apostrophes inside single-quoted FFXI names (e.g. 'Borghertz's Sneaky Hands',
+    # 'Pieuje's Decision') by requiring the closing quote not to be followed by a letter.
+    out += re.findall(r"(?<![A-Za-z])'(.{3,80}?)'(?![A-Za-z])", text)
     return [norm(p) for p in out]
 
 
@@ -514,6 +516,7 @@ def main(argv=None):
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="where to write (default: %(default)s)")
     parser.add_argument("--data", default=str(DATA), help="the addon's data directory to match against")
     parser.add_argument("--overrides", default=str(DEFAULT_OVERRIDES), help="hand mappings (JSON)")
+    parser.add_argument("--origin", help="override the Source comment line in the generated Lua file")
     parser.add_argument("--placeholder", action="store_true",
                         help="write the empty file shipped before any set has been fetched")
     args = parser.parse_args(argv)
@@ -532,8 +535,10 @@ def main(argv=None):
         message = str(exc) if isinstance(exc, (ra_api.RAError, ValueError)) else type(exc).__name__
         print(f"gen_achievements failed: {message}", file=sys.stderr)
         return 1
-    origin = ("fixtures in " + Path(args.fixture).name + " (NOT RetroAchievements data)") if args.fixture \
+    origin = args.origin or (
+        ("fixtures in " + Path(args.fixture).name + " (NOT RetroAchievements data)") if args.fixture
         else "RetroAchievements web API, API_GetGameExtended, games " + ", ".join(map(str, game_ids))
+    )
     ra_api.write_atomically(args.out, render(sets, origin))
     total = sum(len(s["achievements"]) for s in sets)
     mapped = sum(1 for s in sets for a in s["achievements"] if a["map"])

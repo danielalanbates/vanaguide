@@ -88,15 +88,30 @@ def similar(a, b):
 
 
 def parse_zone_ids(root):
-    """scripts/enum/zone.codegen.lua -> {ABYSSEA_ALTEPA: 218}."""
+    """scripts/enum/zone.codegen.lua or data/enums/zone.yaml -> {ABYSSEA_ALTEPA: 218}."""
     out = {}
-    path = os.path.join(root, 'scripts/enum/zone.codegen.lua')
-    if not os.path.exists(path):
+    lua_path = os.path.join(root, 'scripts/enum/zone.codegen.lua')
+    if os.path.exists(lua_path):
+        with open(lua_path, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = re.match(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(\d+)", line)
+                if m:
+                    out[m.group(1)] = int(m.group(2))
         return out
-    for line in open(path, encoding='utf-8', errors='replace'):
-        m = re.match(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(\d+)", line)
-        if m:
-            out[m.group(1)] = int(m.group(2))
+    yaml_path = os.path.join(root, 'data/enums/zone.yaml')
+    if os.path.exists(yaml_path):
+        in_values = False
+        with open(yaml_path, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                if line.startswith('values:'):
+                    in_values = True
+                    continue
+                if in_values:
+                    if line and not line[0].isspace():
+                        break
+                    m = re.match(r"^\s+([a-z0-9_]+)\s*:\s*(\d+)", line)
+                    if m:
+                        out[m.group(1).upper()] = int(m.group(2))
     return out
 
 
@@ -174,6 +189,62 @@ def parse_npc_list(root):
             placed = (x, y, z, name, internal, bool(shown))
             out.by_zone.setdefault((npcid >> 12) & 0xFFF, []).append(placed)
             out.by_id[npcid] = ((npcid >> 12) & 0xFFF, placed)
+
+    # LandSandBoat 2026+ migrated per-zone NPCs from sql/npc_list.sql to data/zones/<zone>/npcs.yaml.
+    zones_yaml = os.path.join(root, 'data/zones')
+    if os.path.isdir(zones_yaml):
+        def _unquote(v):
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                return v[1:-1].replace("\\'", "'").replace('\\"', '"').replace("''", "'")
+            return v
+
+        def _flush(npcid, internal, shown, coords):
+            if npcid is None or npcid in out.by_id or coords is None:
+                return
+            x, y, z = coords
+            if x == 0.0 and y == 0.0 and z == 0.0:
+                return
+            internal = internal or ''
+            shown = shown or ''
+            name = shown or internal
+            if not name:
+                return
+            zone = (npcid >> 12) & 0xFFF
+            out.setdefault((zone, re.sub(r'[^a-z0-9]', '', name.lower())), []).append((x, y, z, name))
+            if internal:
+                out.by_internal.setdefault(
+                    (zone, re.sub(r'[^a-z0-9]', '', internal.lower())), []).append((x, y, z, name))
+            placed = (x, y, z, name, internal, bool(shown))
+            out.by_zone.setdefault(zone, []).append(placed)
+            out.by_id[npcid] = (zone, placed)
+
+        id_re = re.compile(r"^  (\d+):\s*$")
+        at_re = re.compile(r"^\s+at:\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)")
+        for zdir in sorted(os.listdir(zones_yaml)):
+            ypath = os.path.join(zones_yaml, zdir, 'npcs.yaml')
+            if not os.path.isfile(ypath):
+                continue
+            cur_id = cur_script = cur_shown = cur_at = None
+            with open(ypath, encoding='utf-8', errors='replace') as fh:
+                for line in fh:
+                    m = id_re.match(line)
+                    if m:
+                        _flush(cur_id, cur_script, cur_shown, cur_at)
+                        cur_id = int(m.group(1))
+                        cur_script = cur_shown = cur_at = None
+                        continue
+                    if cur_id is None:
+                        continue
+                    if line.startswith('    script:'):
+                        cur_script = _unquote(line.split(':', 1)[1])
+                    elif line.startswith('    display_name:'):
+                        cur_shown = _unquote(line.split(':', 1)[1])
+                    elif line.startswith('    at:'):
+                        am = at_re.match(line)
+                        if am:
+                            cur_at = (float(am.group(1)), float(am.group(2)), float(am.group(3)))
+            _flush(cur_id, cur_script, cur_shown, cur_at)
     return out
 
 

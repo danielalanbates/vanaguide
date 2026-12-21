@@ -1530,15 +1530,25 @@ do
     ok(aht['ahturhgan:21'] < aht['ahturhgan:22']
         and aht['ahturhgan:22'] < aht['ahturhgan:23'],
         'Aht Urhgan quest chains follow their prerequisites')
-    local aht_guide = G.get('Aht Urhgan - every quest')
-    local missing_parent_note
-    for i, step in ipairs(aht_guide.steps) do
-        if step.kind == 'note' and step.text:find('ahturhgan/28', 1, true) then
+    ok(aht['ahturhgan:27'] ~= nil and aht['ahturhgan:28'] ~= nil
+        and aht['ahturhgan:27'] < aht['ahturhgan:28']
+        and aht['ahturhgan:28'] < aht['ahturhgan:29'],
+        'Puppetmaster AF chain (The Wayward Automaton -> Operation Teatime -> Puppetmaster Blues) is ordered')
+    -- Verify missing same-area prerequisite handling with an isolated synthetic quest entry.
+    local QDB_t = require('data.quests')
+    QDB_t.quests.ahturhgan[254] = { name = 'Synthetic Dependent Quest', zone = 50, prereq = { 'ahturhgan', 253 } }
+    local synth_guide = require('guides.generated').build('ahturhgan')
+    QDB_t.quests.ahturhgan[254] = nil
+    require('guides.generated').build('ahturhgan')
+    local missing_parent_note, synth_pos
+    for i, step in ipairs(synth_guide.steps) do
+        if step.kind == 'note' and step.text:find('ahturhgan/253', 1, true) then
             missing_parent_note = i
-            break
+        elseif step.quest and step.quest.area == 'ahturhgan' and step.quest.id == 254 then
+            synth_pos = i
         end
     end
-    ok(missing_parent_note ~= nil and missing_parent_note < aht['ahturhgan:29'],
+    ok(missing_parent_note ~= nil and synth_pos ~= nil and missing_parent_note < synth_pos,
         'a missing same-area prerequisite is surfaced before its quest')
     local crystal = quest_positions(G.get('Crystal War - every quest'))
     ok(crystal['wotg:12'] < crystal['wotg:13'],

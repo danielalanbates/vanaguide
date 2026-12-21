@@ -10,5 +10,10 @@
     {"kind": "rank", "rank": 6},
     {"kind": "nm", "name": "Zebra Zachary", "zone": 75, "x": 260.0, "z": 125.0},
     {"kind": "zone", "zone": 130, "name": "Ru'Aun Gardens"}
-  ]
+  ],
+  "390784": {"kind": "key_item", "ki": 355, "name": "Vahzl gate crystal", "zone": 112, "x": 150.0, "z": -20.0},
+  "392200": {"kind": "key_item", "ki": 606, "name": "Limit breaker", "zone": 243, "x": 0.0, "z": 19.0},
+  "392202": {"kind": "key_item", "ki": 356, "name": "Yhoator gate crystal", "zone": 124, "x": -280.0, "z": 40.0},
+  "392203": {"kind": "key_item", "ki": 357, "name": "Altepa gate crystal", "zone": 114, "x": -260.0, "z": 300.0},
+  "392217": {"kind": "quest", "area": "outlands", "id": 144, "name": "Like Shining Subligar", "zone": 252, "x": 85.0, "z": 31.0}
 }

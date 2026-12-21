@@ -63,12 +63,29 @@ def parse_ids(root):
 
 
 def parse_key_items(root):
-    path = os.path.join(root, 'scripts/enum/key_item.lua')
     out = {}
-    for line in open(path, encoding='utf-8'):
-        m = re.match(r"\s*([A-Z][A-Z0-9_]+)\s*=\s*(\d+)", line)
-        if m:
-            out[m.group(1)] = int(m.group(2))
+    lua_path = os.path.join(root, 'scripts/enum/key_item.lua')
+    if os.path.exists(lua_path):
+        with open(lua_path, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                m = re.match(r"\s*([A-Z][A-Z0-9_]+)\s*=\s*(\d+)", line)
+                if m:
+                    out[m.group(1)] = int(m.group(2))
+        return out
+    yaml_path = os.path.join(root, 'data/enums/key_item.yaml')
+    if os.path.exists(yaml_path):
+        in_values = False
+        with open(yaml_path, encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                if line.startswith('values:'):
+                    in_values = True
+                    continue
+                if in_values:
+                    if line and not line[0].isspace():
+                        break
+                    m = re.match(r"^\s+([a-z0-9_]+)\s*:\s*(\d+)", line)
+                    if m:
+                        out[m.group(1).upper()] = int(m.group(2))
     return out
 
 
@@ -79,10 +96,11 @@ def parse_items(root):
     path = os.path.join(root, 'scripts/enum/item.lua')
     if not os.path.exists(path):
         return out
-    for line in open(path, encoding='utf-8', errors='replace'):
-        m = re.match(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(\d+)", line)
-        if m:
-            out[m.group(1)] = int(m.group(2))
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        for line in fh:
+            m = re.match(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(\d+)", line)
+            if m:
+                out[m.group(1)] = int(m.group(2))
     return out
 
 
@@ -131,12 +149,22 @@ def quest_start(text, lines, title, server):
 
 
 def parse_quest(path, ids, key_items, item_ids, server=None):
-    text = open(path, encoding='utf-8', errors='replace').read()
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        text = fh.read()
 
     m = re.search(r"Quest:new\(\s*xi\.questLog\.(\w+)\s*,\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", text)
-    if not m:
-        return None
-    log_area, id_area, const = m.groups()
+    is_helper = False
+    if m:
+        log_area, id_area, const = m.groups()
+    else:
+        # Helper-constructed quests in scripts/quests/jeuno/ (Gobbiebag Part I-X, Borghertz's Hands):
+        # `questId = xi.quest.id.jeuno.THE_GOBBIEBAG_PART_I`
+        hm = re.search(r"\bquestId\s*=\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", text)
+        if not hm or 'hiddenQuests' in path:
+            return None
+        id_area, const = hm.groups()
+        log_area = id_area.upper()
+        is_helper = True
     qid = ids.get(log_area, {}).get(const)
     if qid is None:
         # The id table is keyed by the area *name*; a few files name a different one.
@@ -163,6 +191,13 @@ def parse_quest(path, ids, key_items, item_ids, server=None):
                 'zone': int(m.group(5)),
             })
     npc = quest_start(text, lines, title, server) if server is not None else (locations[0] if locations else None)
+    # Borghertz's Hands helper quests list Torch first in the header comment, but every one of
+    # them starts by talking to Guslam in Upper Jeuno (zone 244).
+    if is_helper and const.startswith('BORGHERTZS_') and server is not None:
+        guslam = server.npcs.get((244, 'guslam'))
+        if guslam:
+            gx, gy, gz, gname = guslam[0]
+            npc = {'zone': 244, 'x': gx, 'y': gy, 'z': gz, 'npc': gname, 'place': None}
 
     reward_ki = None
     m = re.search(r"keyItem\s*=\s*xi\.ki\.([A-Z0-9_]+)", text)
@@ -173,7 +208,7 @@ def parse_quest(path, ids, key_items, item_ids, server=None):
     # "where does this gear come from" -- a quest reward is a source you can be routed to, and
     # nothing drops or sells it.
     reward_items = []
-    for m in re.finditer(r"item\s*=\s*xi\.item\.([A-Z0-9_]+)", text):
+    for m in re.finditer(r"(?:item|handAFId)\s*=\s*xi\.item\.([A-Z0-9_]+)", text):
         iid = item_ids.get(m.group(1))
         if iid is not None and iid not in reward_items:
             reward_items.append(iid)
@@ -195,6 +230,20 @@ def parse_quest(path, ids, key_items, item_ids, server=None):
         p_id = ids.get(p_log, {}).get(p_const)
         if p_id is not None:
             prereq = (canonical_area(p_log), p_id)
+    elif is_helper:
+        pm = re.search(r"requiredLogId\s*=\s*xi\.questLog\.(\w+).*?requiredQuestId\s*=\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", text, re.S)
+        if pm:
+            p_log, _, p_const = pm.groups()
+            p_id = ids.get(p_log, {}).get(p_const)
+            if p_id is not None:
+                prereq = (canonical_area(p_log), p_id)
+        else:
+            pm = re.search(r"\bprerequisite\s*=\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", text)
+            if pm:
+                p_area, p_const = pm.groups()
+                p_id = ids.get(p_area.upper(), {}).get(p_const)
+                if p_id is not None:
+                    prereq = (canonical_area(AREA_LOG.get(p_area, p_area)), p_id)
 
     return {
         'area': canonical_area(AREA_LOG.get(id_area, id_area)),
@@ -207,6 +256,224 @@ def parse_quest(path, ids, key_items, item_ids, server=None):
         'level': level,
         'prereq': prereq,
     }
+
+
+# Known punctuation / apostrophe / hyphenated FFXI quest titles for legacy NPC-script quests
+# whose constant names in scripts/globals/quests.lua lose punctuation.
+LEGACY_TITLES = {
+    'A_BOYS_DREAM': "A Boy's Dream",
+    'A_CRAFTSMANS_WORK': "A Craftsman's Work",
+    'A_MINSTREL_IN_DESPAIR': "A Minstrel in Despair",
+    'A_POSE_BY_ANY_OTHER_NAME': "A Pose by Any Other Name",
+    'A_POTTERS_PREFERENCE': "A Potter's Preference",
+    'A_TASTE_OF_HONEY': "A Taste of Honey",
+    'AN_EMPTY_VESSEL': "An Empty Vessel",
+    'AN_EXPLORERS_FOOTSTEPS': "An Explorer's Footsteps",
+    'BORGHERTZS_CALLING_HANDS': "Borghertz's Calling Hands",
+    'BORGHERTZS_CHASING_HANDS': "Borghertz's Chasing Hands",
+    'BORGHERTZS_DRAGON_HANDS': "Borghertz's Dragon Hands",
+    'BORGHERTZS_ELUSIVE_HANDS': "Borghertz's Elusive Hands",
+    'BORGHERTZS_HARMONIOUS_HANDS': "Borghertz's Harmonious Hands",
+    'BORGHERTZS_HEALING_HANDS': "Borghertz's Healing Hands",
+    'BORGHERTZS_LOYAL_HANDS': "Borghertz's Loyal Hands",
+    'BORGHERTZS_LURKING_HANDS': "Borghertz's Lurking Hands",
+    'BORGHERTZS_SHADOWY_HANDS': "Borghertz's Shadowy Hands",
+    'BORGHERTZS_SNEAKY_HANDS': "Borghertz's Sneaky Hands",
+    'BORGHERTZS_SORCEROUS_HANDS': "Borghertz's Sorcerous Hands",
+    'BORGHERTZS_STALWART_HANDS': "Borghertz's Stalwart Hands",
+    'BORGHERTZS_STRIKING_HANDS': "Borghertz's Striking Hands",
+    'BORGHERTZS_VERMILLION_HANDS': "Borghertz's Vermillion Hands",
+    'BORGHERTZS_WARRING_HANDS': "Borghertz's Warring Hands",
+    'BORGHERTZS_WILD_HANDS': "Borghertz's Wild Hands",
+    'CHASING_QUOTAS': "Chasing Quotas",
+    'CHILDREN_OF_THE_RUNE': "Children of the Rune",
+    'CATCH_IT_IF_YOU_CAN': "Catch It If You Can!",
+    'DONT_FORGET_THE_ANTIDOTE': "Don't Forget the Antidote",
+    'FISTFUL_OF_FURY': "Fistful of Fury",
+    'FLYERS_FOR_REGINE': "Flyers for Regine",
+    'GALLOPING_GALLANT': "Galloping Gallant",
+    'GATES_TO_PARADISE': "Gates to Paradise",
+    'HER_MAJESTYS_GARDEN': "Her Majesty's Garden",
+    'I_CAN_HEAR_A_RAINBOW': "I Can Hear a Rainbow",
+    'IN_DEFIANT_CHALLENGE': "In Defiant Challenge",
+    'IN_THE_MOOD_FOR_LOVE': "In the Mood for Love",
+    'KNOW_ONES_ONIONS': "Know One's Onions",
+    'LET_SLEEPING_DOGS_LIE': "Let Sleeping Dogs Lie",
+    'MAKING_THE_GRADE': "Making the Grade",
+    'MANDRAGORA_MAD': "Mandragora-Mad",
+    'MITHRAN_DELICACIES': "Mithran Delicacies",
+    'MOM_THE_ADVENTURER': "Mom, the Adventurer?",
+    'NO_LAUGHING_MATTER': "No Laughing Matter",
+    'ONIONS_RINGS': "Onion Rings",
+    'PEACE_FOR_THE_SPIRIT': "Peace for the Spirit",
+    'PIEUJES_DECISION': "Pieuje's Decision",
+    'PRETTY_LITTLE_THINGS': "Pretty Little Things",
+    'PROMISE_ME_YOU_WONT_GO': "Promise Me You Won't Go",
+    'REAP_WHAT_YOU_SOW': "Reap What You Sow",
+    'SAY_IT_WITH_FLOWERS': "Say It with Flowers",
+    'SCATTERED_INTO_SHADOW': "Scattered into Shadow",
+    'SHATTERING_STARS': "Shattering Stars",
+    'SOMETHING_FISHY': "Something Fishy",
+    'THE_GOBBIEBAG_PART_I': "The Gobbiebag Part I",
+    'THE_GOBBIEBAG_PART_II': "The Gobbiebag Part II",
+    'THE_GOBBIEBAG_PART_III': "The Gobbiebag Part III",
+    'THE_GOBBIEBAG_PART_IV': "The Gobbiebag Part IV",
+    'THE_GOBBIEBAG_PART_V': "The Gobbiebag Part V",
+    'THE_GOBBIEBAG_PART_VI': "The Gobbiebag Part VI",
+    'THE_GOBBIEBAG_PART_VII': "The Gobbiebag Part VII",
+    'THE_GOBBIEBAG_PART_VIII': "The Gobbiebag Part VIII",
+    'THE_GOBBIEBAG_PART_IX': "The Gobbiebag Part IX",
+    'THE_GOBBIEBAG_PART_X': "The Gobbiebag Part X",
+    'THE_HOLY_CREST': "The Holy Crest",
+    'THE_MOOGLES_PICNIC': "The Moogle's Picnic!",
+    'THE_POSTMAN_ALWAYS_KOS_TWICE': "The Postman Always KO's Twice",
+    'THE_SAND_CHARM': "The Sand Charm",
+    'THE_STARS_OF_IFRIT': "The Stars of Ifrit",
+    'TO_BEE_OR_NOT_TO_BEE': "To Bee or Not to Bee?",
+    'TO_CATCH_A_FALLING_STAR': "To Catch a Falling Star",
+    'TRIAL_BY_EARTH': "Trial by Earth",
+    'TRIAL_BY_FIRE': "Trial by Fire",
+    'TRIAL_BY_ICE': "Trial by Ice",
+    'TRIAL_BY_LIGHTNING': "Trial by Lightning",
+    'TRIAL_BY_WATER': "Trial by Water",
+    'TRIAL_BY_WIND': "Trial by Wind",
+    'TRIAL_SIZE_TRIAL_BY_EARTH': "Trial-Size Trial by Earth",
+    'TRIAL_SIZE_TRIAL_BY_FIRE': "Trial-Size Trial by Fire",
+    'TRIAL_SIZE_TRIAL_BY_ICE': "Trial-Size Trial by Ice",
+    'TRIAL_SIZE_TRIAL_BY_LIGHTNING': "Trial-Size Trial by Lightning",
+    'TRIAL_SIZE_TRIAL_BY_WATER': "Trial-Size Trial by Water",
+    'TRIAL_SIZE_TRIAL_BY_WIND': "Trial-Size Trial by Wind",
+    'UNDER_OATH': "Under Oath",
+    'UNDYING_FLAMES': "Undying Flames",
+    'UNLOCKING_A_MYTH_WARRIOR': "Unlocking a Myth (Warrior)",
+    'UNLOCKING_A_MYTH_MONK': "Unlocking a Myth (Monk)",
+    'UNLOCKING_A_MYTH_WHITE_MAGE': "Unlocking a Myth (White Mage)",
+    'UNLOCKING_A_MYTH_BLACK_MAGE': "Unlocking a Myth (Black Mage)",
+    'UNLOCKING_A_MYTH_RED_MAGE': "Unlocking a Myth (Red Mage)",
+    'UNLOCKING_A_MYTH_THIEF': "Unlocking a Myth (Thief)",
+    'UNLOCKING_A_MYTH_PALADIN': "Unlocking a Myth (Paladin)",
+    'UNLOCKING_A_MYTH_DARK_KNIGHT': "Unlocking a Myth (Dark Knight)",
+    'UNLOCKING_A_MYTH_BEASTMASTER': "Unlocking a Myth (Beastmaster)",
+    'UNLOCKING_A_MYTH_BARD': "Unlocking a Myth (Bard)",
+    'UNLOCKING_A_MYTH_RANGER': "Unlocking a Myth (Ranger)",
+    'UNLOCKING_A_MYTH_SAMURAI': "Unlocking a Myth (Samurai)",
+    'UNLOCKING_A_MYTH_NINJA': "Unlocking a Myth (Ninja)",
+    'UNLOCKING_A_MYTH_DRAGOON': "Unlocking a Myth (Dragoon)",
+    'UNLOCKING_A_MYTH_SUMMONER': "Unlocking a Myth (Summoner)",
+    'UNLOCKING_A_MYTH_BLUE_MAGE': "Unlocking a Myth (Blue Mage)",
+    'UNLOCKING_A_MYTH_CORSAIR': "Unlocking a Myth (Corsair)",
+    'UNLOCKING_A_MYTH_PUPPETMASTER': "Unlocking a Myth (Puppetmaster)",
+    'UNLOCKING_A_MYTH_DANCER': "Unlocking a Myth (Dancer)",
+    'UNLOCKING_A_MYTH_SCHOLAR': "Unlocking a Myth (Scholar)",
+    'WHISPER_OF_THE_WYRMKING': "Whisper of the Wyrmking",
+    'WONDER_WANDS': "Wonder Wands",
+}
+_MINOR_WORDS = {'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'nor', 'of', 'on', 'or', 'the', 'to', 'with'}
+_ROMAN = {'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'}
+
+
+def legacy_title(const):
+    if const in LEGACY_TITLES:
+        return LEGACY_TITLES[const]
+    words = const.split('_')
+    out = []
+    for i, w in enumerate(words):
+        if w in _ROMAN:
+            out.append(w)
+        elif 0 < i < len(words) - 1 and w.lower() in _MINOR_WORDS:
+            out.append(w.lower())
+        else:
+            out.append(w.capitalize())
+    return ' '.join(out)
+
+
+def parse_legacy_quests(root, ids, key_items, item_ids, server, existing):
+    """Scan scripts/zones/ for unconverted quests that call player:addQuest(...)."""
+    zones_dir = os.path.join(root, 'scripts/zones')
+    if not os.path.isdir(zones_dir):
+        return {}
+    # Map normalized zone folder name -> zone id using zone_ids.
+    folder_to_zone = {}
+    for zname, zid in server.zone_ids.items():
+        folder_to_zone[lsbdata.normalize(zname)] = zid
+
+    found = defaultdict(dict)
+    for dirpath, dirnames, files in os.walk(zones_dir):
+        dirnames.sort()
+        rel = os.path.relpath(dirpath, zones_dir)
+        parts = rel.split(os.sep)
+        zone_folder = parts[0] if parts and parts[0] != '.' else None
+        zone_id = folder_to_zone.get(lsbdata.normalize(zone_folder)) if zone_folder else None
+        if zone_id is None:
+            continue
+        is_npc_dir = (len(parts) >= 2 and parts[1] == 'npcs')
+        for f in sorted(files):
+            if not f.endswith('.lua'):
+                continue
+            fpath = os.path.join(dirpath, f)
+            with open(fpath, encoding='utf-8', errors='replace') as fh:
+                text = fh.read()
+            if 'addQuest(' not in text:
+                continue
+            stem = f[:-4]
+            # Resolve the NPC standing in this zone (for npcs/<stem>.lua).
+            npc_info = None
+            if is_npc_dir:
+                key = lsbdata.normalize(stem)
+                rows = server.npcs.by_internal.get((zone_id, key)) or server.npcs.get((zone_id, key))
+                if rows:
+                    r = rows[0]
+                    npc_info = {
+                        'zone': zone_id, 'x': r[0], 'y': r[1], 'z': r[2],
+                        'npc': r[3] or stem.replace('_', ' '), 'place': None,
+                    }
+                else:
+                    npc_info = {
+                        'zone': zone_id, 'x': None, 'y': None, 'z': None,
+                        'npc': stem.replace('_', ' '), 'place': None,
+                    }
+            else:
+                npc_info = {'zone': zone_id, 'x': None, 'y': None, 'z': None, 'npc': None, 'place': None}
+
+            for m in re.finditer(r"addQuest\(\s*xi\.questLog\.(\w+)\s*,\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", text):
+                log_area, id_area, const = m.groups()
+                area = canonical_area(AREA_LOG.get(id_area, id_area))
+                qid = ids.get(log_area, {}).get(const)
+                if qid is None:
+                    for area_ids in ids.values():
+                        if const in area_ids:
+                            qid = area_ids[const]
+                            break
+                if qid is None or qid >= 256:
+                    continue
+                if qid in existing.get(area, {}) or qid in found.get(area, {}):
+                    continue
+                # Extract optional prereq/level near addQuest when straightforward.
+                window = text[max(0, m.start() - 1200):min(len(text), m.end() + 400)]
+                level = None
+                lm = re.search(r"getMainLvl\(\)\s*>=\s*(\d+)", window)
+                if lm:
+                    level = int(lm.group(1))
+                prereq = None
+                pm = re.search(r"hasCompletedQuest\(\s*xi\.questLog\.(\w+)\s*,\s*xi\.quest\.id\.(\w+)\.([A-Z0-9_]+)", window)
+                if pm:
+                    p_log, _, p_const = pm.groups()
+                    p_id = ids.get(p_log, {}).get(p_const)
+                    p_area = canonical_area(p_log)
+                    if p_id is not None and (p_area, p_id) != (area, qid):
+                        prereq = (p_area, p_id)
+                found[area][qid] = {
+                    'area': area,
+                    'id': qid,
+                    'name': TITLE_FIXES.get((area, qid), legacy_title(const)),
+                    'npc': npc_info,
+                    'locations': [],
+                    'key_item': None,
+                    'items': [],
+                    'level': level,
+                    'prereq': prereq,
+                }
+    return found
 
 
 def lua_str(s):
@@ -236,6 +503,11 @@ def main():
                 skipped += 1
                 continue
             quests[q['area']][q['id']] = q
+
+    legacy = parse_legacy_quests(args.root, ids, key_items, item_ids, server, quests)
+    for area, area_qs in legacy.items():
+        for qid, q in area_qs.items():
+            quests[area][qid] = q
 
     total = sum(len(v) for v in quests.values())
     with_pos = sum(1 for a in quests.values() for q in a.values()
