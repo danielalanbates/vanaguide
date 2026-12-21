@@ -213,7 +213,7 @@ local function build_nms(zone, list)
     })
 end
 
-local M = { areas = {}, storylines = {} }
+local M = { areas = {}, storylines = {}, build = build }
 for area in pairs(Q.quests) do M.areas[#M.areas + 1] = area end
 table.sort(M.areas)
 for _, area in ipairs(M.areas) do build(area) end

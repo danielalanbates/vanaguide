@@ -23,9 +23,22 @@ BASE = "https://retroachievements.org/API/"
 USER_AGENT = "Vanaguide/0.2 (help@batesai.org)"
 
 # The HorizonXI sets on RetroAchievements, in the order their guides are listed.  Game ids,
-# from the approved HorizonXI addon RetroAch and hub 25633.  Subsets carry their achievement
-# set id too where it is known.
-DEFAULT_GAME_IDS = (28275, 28317, 28359, 28303, 28547)
+# matching FFXI-on-Mac's RetroAchievements.builtinSets and hub 25633.  Subsets carry their
+# achievement set id too where it is known.
+DEFAULT_GAME_IDS = (
+    28275,  # Final Fantasy XI
+    28303,  # Hero of Nations
+    28317,  # Rise of the Zilart
+    28359,  # Chains of Promathia
+    28547,  # Hardcore Hero
+    41186,  # Treasures of Aht Urhgan
+    28409,  # Paragon of Black Mage Excellence
+    28414,  # Paragon of Monk Excellence
+    28321,  # Paragon of Red Mage Excellence
+    28420,  # Paragon of Thief Excellence
+    28421,  # Paragon of Warrior Excellence
+    28422,  # Paragon of White Mage Excellence
+)
 KNOWN_SET_IDS = {28303: 9299, 28547: 9347}
 
 KEY_ENV = "RETROACHIEVEMENTS_API_KEY"

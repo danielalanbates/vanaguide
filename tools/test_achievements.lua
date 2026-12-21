@@ -124,6 +124,14 @@ do
     os.remove(out .. '.err')
 end
 
+-- Load guides.init before guides.achievements is ever required so shipped RA guides sit after all
+-- non-RA guides, exactly as in the live addon.
+local G = require('core.guide')
+local C = require('core.conditions')
+local P = require('core.progress')
+require('guides.init')
+local RAG = require('guides.achievements')
+
 -- ---- hand overrides win -------------------------------------------------------------------
 do
     local ov, out = tmpfile(), tmpfile()
@@ -134,25 +142,41 @@ do
     local mo = B.get(900107).map
     ok(mo ~= nil and mo.kind == 'key_item' and mo.ki == 123, 'an override maps an achievement nothing else could')
     ok(mo and mo.confidence == 1.0 and mo.method == 'override', 'with full confidence, labelled as an override')
-    eq(require('guides.achievements').step_line(B.get(900107), B.complete_at),
+    eq(RAG.step_line(B.get(900107), B.complete_at),
        'C Behind the Curtain|KI|123||RA|900107||N|Witness a secret that few adventurers ever see (25 points) Missable.|',
        'and its step waits on the key item')
 end
 
--- ---- the shipped placeholder -----------------------------------------------------------
+-- ---- the shipped RetroAchievements data ------------------------------------------------
 do
     local shipped = require('data.achievements')
     eq(type(shipped.sets), 'table', 'the shipped data file loads')
-    local RAG = require('guides.achievements')
-    eq(#RAG.guides, #shipped.sets, 'one shipped guide per shipped set (none until a key has been used)')
+    ok(#shipped.sets == 12, 'all 12 HorizonXI RetroAchievements sets are shipped')
+    eq(#RAG.guides, #shipped.sets, 'one shipped guide per shipped set')
+    for _, g in ipairs(RAG.guides) do
+        eq(#g.errors, 0, 'shipped ' .. g.name .. ' parses cleanly')
+    end
 end
 
 -- ---- the guide builder ---------------------------------------------------------------------
-local G = require('core.guide')
-local C = require('core.conditions')
-local P = require('core.progress')
-local RAG = require('guides.achievements')
-require('guides.init')
+-- Strip shipped RA guides before testing the 3 fixture sets, verifying all shipped RA guides sat
+-- at the end of the list without shifting any non-RA guide index.
+local non_ra, saw_ra = {}, false
+for _, g in ipairs(G.list()) do
+    if RAG.is_achievement_guide(g) then
+        saw_ra = true
+    else
+        ok(not saw_ra, 'non-RA guide "' .. g.name .. '" precedes RA guides')
+        non_ra[#non_ra + 1] = g.name
+    end
+end
+for i = #G.order, 1, -1 do
+    local name = G.order[i]
+    if RAG.is_achievement_guide(G.guides[name]) then
+        G.guides[name] = nil
+        table.remove(G.order, i)
+    end
+end
 local before = {}
 for i, g in ipairs(G.list()) do before[i] = g.name end
 local built = RAG.build(A)

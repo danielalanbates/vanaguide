@@ -1,7 +1,11 @@
 # The quest database
 
-`Vanaguide/data/quests.lua` holds **505 quests across 10 log areas, 499 of them with the
-coordinates of the NPC who gives them** — generated, not typed, by `tools/gen_quests.py`.
+`Vanaguide/data/quests.lua` holds **643 quests across 10 log areas, 636 of them with the
+coordinates of the NPC who gives them** — generated, not typed, by `tools/gen_quests.py` from
+LandSandBoat's `Quest:new` scripts, Jeuno helper quests (`The Gobbiebag Part I–X`,
+`Borghertz's Hands`), and unconverted legacy NPC scripts (`addQuest(...)` in `scripts/zones/`).
+Both `scripts/enum/*.lua` / `sql/npc_list.sql` and LandSandBoat's newer `data/enums/*.yaml` /
+`data/zones/*/npcs.yaml` layouts are supported.
 
 ## Where it comes from, and why not a wiki
 

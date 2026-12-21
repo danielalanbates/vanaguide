@@ -84,7 +84,7 @@ end
 --- Register one guide per set in `A` (data/achievements.lua's table).  Returns the guides.
 function M.build(A)
     local out = {}
-    if type(A) ~= 'table' or type(A.sets) ~= 'table' then return out end
+    if type(A) ~= 'table' or type(A.sets) ~= 'table' or type(G.register) ~= 'function' then return out end
     local complete_at = A.complete_at or M.COMPLETE_AT
     for _, set in ipairs(A.sets) do
         local list = set.achievements or {}

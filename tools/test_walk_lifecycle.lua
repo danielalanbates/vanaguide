@@ -18,7 +18,7 @@ package.loaded['common']=true
 package.loaded['settings']={load=function(t) return t end,save=noop,register=noop}
 package.loaded['core.util']=util
 package.loaded['core.story']={on_packet=noop,reset=noop}
-package.loaded['core.guide']={}
+package.loaded['core.guide']={register=noop}
 package.loaded['core.conditions']={world=function() return {x=0,z=0,y=0,zone=232,yaw=0} end}
 package.loaded['core.progress']={guide={name='fixture'},index=1,step=function() return step end,
     advance=function() return 0 end,save_state=function() return {} end}
