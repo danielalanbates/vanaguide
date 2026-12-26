@@ -103,16 +103,17 @@ guide sit in the same list and use the same format.
 ## What is missing
 
 * ~~Missions.~~ Done — `tools/gen_missions.py` reads `scripts/missions/` the same way:
-  **459 missions across 13 storylines, 355 with coordinates and 24 more with the zone they
-  start in**, into `data/missions.lua` and a guide per storyline. It immediately paid for
+  **459 missions across 13 storylines, 364 with coordinates and 23 more with the zone they
+  start in (387 with a zone)**, into `data/missions.lua` and a guide per storyline. It immediately paid for
   itself: the hand-written *"San d'Oria — Rank 1"* seed guide had Mission 1-1 as id 1, where
   the server's enum says 0. For a linear storyline that is a step which waits forever. The
-  seed guide is in `archive/`. The 80 with nothing are mostly stubs in LandSandBoat itself
+  seed guide is in `archive/`. The 72 with neither are mostly stubs in LandSandBoat itself
   (all 47 of The Voracious Resurgence, A Crystalline Prophecy 2-12, A Shantotto Ascension
   6-15), and a few that start in any of several places (any nation city, Mhaura or Selbina).
-* **The 5 quests with no location** (three Mog House moogle quests, which start in any Mog House;
-  A Sea Dog's Summons, flagged by another quest; Achieving True Power, whose Shamarhaan
-  stands in two places in Bastok Markets), and the 72 files the generator skipped (mostly
+* **The 7 quests with no coordinates** (5 with no zone: three Mog House moogle quests, which
+  start in any Mog House; A Sea Dog's Summons, flagged by another quest; Achieving True Power,
+  whose Shamarhaan stands in two places in Bastok Markets; plus 2 with zone only: Better Part of
+  Valor in zone 88 and Raptor Rapture in zone 256), and the 72 files the generator skipped (mostly
   `.todo` stubs and quests defined outside the `Quest:new` shape).
 * **Turn-in guidance.** The primary `npc`/coordinate remains the first header marker (normally
   the quest giver). Generated records now also preserve every parsed header `!pos` marker in a
