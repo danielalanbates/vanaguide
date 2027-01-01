@@ -46,5 +46,8 @@ require('guides.windurst_mission_3_1')
 require('guides.bastok_mission_3_2')
 require('guides.sandoria_mission_3_2')
 require('guides.windurst_mission_3_2')
+require('guides.bastok_mission_3_3')
+require('guides.sandoria_mission_3_3')
+require('guides.windurst_mission_3_3')
 
 return true
