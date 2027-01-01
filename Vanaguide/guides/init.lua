@@ -34,5 +34,11 @@ require('guides.achievements')
 -- Rank-up mission sequels, newest last so every guide above keeps its number.
 require('guides.bastok_mission_2_1')
 require('guides.windurst_mission_1_3')
+require('guides.bastok_mission_2_2')
+require('guides.sandoria_mission_2_2')
+require('guides.windurst_mission_2_1')
+require('guides.bastok_mission_2_3')
+require('guides.sandoria_mission_2_3')
+require('guides.windurst_mission_2_2')
 
 return true
