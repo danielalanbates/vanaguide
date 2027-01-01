@@ -113,12 +113,12 @@ Until then `Vanaguide/data/achievements.lua` is the empty placeholder
 (`python3 tools/gen_achievements.py --placeholder`), so no achievement guides are registered and
 the guide numbering is exactly what it was.
 
-## Shipped RetroAchievements data (updated 2026-12-21)
+## Shipped RetroAchievements data (updated 2026-12-25)
 
-`Vanaguide/data/achievements.lua` now ships all **12 HorizonXI RetroAchievements sets** (**537
+`Vanaguide/data/achievements.lua` ships all **12 HorizonXI RetroAchievements sets** (**537
 achievements** total: Base FFXI, Hero of Nations, Rise of the Zilart, Chains of Promathia,
-Hardcore Hero, Treasures of Aht Urhgan, and all 6 Paragon of Job Excellence sets), with **423
-mapped** (**334** at `>= 0.75` automatic completion confidence) and **0 user progress or keys**
+Hardcore Hero, Treasures of Aht Urhgan, and all 6 Paragon of Job Excellence sets), with **421
+mapped** (**337** at `>= 0.75` automatic completion confidence) and **0 user progress or keys**
 included. To refresh from a live RetroAchievements web API key, see the commands above.
 
 Sources: [HorizonXI sets](https://retroachievements.org/hub/25633),

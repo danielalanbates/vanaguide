@@ -183,10 +183,21 @@ def contains_phrase(haystack_norm, needle_norm):
 def quoted_phrases(text):
     text = ascii_text(text)
     out = re.findall(r'"([^"]{3,80})"', text)
-    # Allow internal apostrophes inside single-quoted FFXI names (e.g. 'Borghertz's Sneaky Hands',
-    # 'Pieuje's Decision') by requiring the closing quote not to be followed by a letter.
-    out += re.findall(r"(?<![A-Za-z])'(.{3,80}?)'(?![A-Za-z])", text)
-    return [norm(p) for p in out]
+    # Single-quoted FFXI names can carry internal apostrophes (both "Borghertz's Sneaky Hands"
+    # and trailing word apostrophes like "The Amazin' Scorpio"). Combine strict and clause-ending
+    # matches so neither shape breaks on an embedded apostrophe.
+    out += re.findall(r"(?<![A-Za-z])'([^']{3,80})'(?![A-Za-z])", text)
+    out += re.findall(
+        r"(?<![A-Za-z])'(.{3,80}?)'(?=\s+(?:and|or|in|to|as|at|on|of|by|for|from|with|after|before|during|while|when|without|until|then|that|which|is|was)\b|[.,;:!?)]|$)",
+        text,
+    )
+    seen, result = set(), []
+    for p in out:
+        n = norm(p)
+        if n and n not in seen:
+            seen.add(n)
+            result.append(n)
+    return result
 
 
 # ---- the game data the achievements are matched against ------------------------------------
@@ -332,7 +343,7 @@ def candidates(ach, data):
                 conf, method = (0.85 if keyword else 0.7), "title-is-name"
             elif contains_phrase(d_norm, name) and (words >= 2 and len(name) >= 8):
                 conf, method = (0.8 if keyword else 0.6), "name-in-description"
-            elif contains_phrase(d_norm, name) and keyword and len(name) >= 5:
+            elif contains_phrase(d_norm, name) and keyword and len(name) >= 5 and (kind != "item" or words >= 2):
                 conf, method = 0.6, "short-name-in-description"
             else:
                 continue
@@ -362,10 +373,25 @@ def best_mapping(ach, data, overrides):
     found.sort(key=key)
     conf, method, target, _ = found[0]
     # Two different things at the top score: the description names both, and neither is
-    # clearly the achievement.  Keep the first as a place, not as a condition.
+    # clearly the achievement.  Keep the first as a place, not as a condition.  Ignore a
+    # shorter candidate of the same kind whose name is contained inside a longer top match
+    # (e.g. "Brygid the Stylist" inside "Brygid the Stylist Returns").
+    top = [c for c in found if c[0] == conf]
+
+    def _subsumed(cand):
+        n = norm(cand[2].get("name") or "")
+        if not n:
+            return False
+        return any(
+            other[2]["kind"] == cand[2]["kind"]
+            and norm(other[2].get("name") or "") != n
+            and contains_phrase(norm(other[2].get("name") or ""), n)
+            for other in top
+        )
+
     rivals = {(c[2]["kind"], c[2].get("area"), c[2].get("id"), c[2].get("name"), c[2].get("zone"),
                c[2].get("job"), c[2].get("level"), c[2].get("rank"), c[2].get("item"))
-              for c in found if c[0] == conf}
+              for c in top if not _subsumed(c)}
     if len(rivals) > 1:
         conf = min(conf, COMPLETE_AT - 0.05)
         method += "-rival"
@@ -507,11 +533,39 @@ def load_overrides(path):
     return {str(k): v for k, v in data.items() if not str(k).startswith("_")}
 
 
+def remap_existing(lua_path, data, overrides):
+    """Recompute mappings for an existing generated achievements.lua without hitting the API."""
+    text = Path(lua_path).read_text(encoding="utf-8")
+    m = re.search(r"^-- Source: (.+)$", text, re.M)
+    origin = m.group(1) if m else Path(lua_path).name
+    raw_sets = read_table(lua_path, "A.sets")
+    sets = []
+    for s in raw_sets:
+        achievements = []
+        for a in s.get("achievements", []):
+            ach = {k: a.get(k) for k in ACH_FIELDS if a.get(k) is not None}
+            ach["map"] = best_mapping(ach, data, overrides)
+            achievements.append(ach)
+        achievements.sort(key=lambda a: (a.get("order", 0), a["id"]))
+        sets.append({
+            "game_id": s["game_id"],
+            "set_id": s.get("set_id"),
+            "parent_id": s.get("parent_id"),
+            "title": s["title"],
+            "name": s["name"],
+            "points": sum(a["points"] for a in achievements),
+            "achievements": achievements,
+        })
+    return sets, origin
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game-id", type=int, action="append", dest="game_ids",
                         help="RetroAchievements game id; repeat (default: every HorizonXI set)")
     parser.add_argument("--fixture", metavar="DIR", help="read game-extended-<id>.json files from DIR")
+    parser.add_argument("--remap-lua", metavar="FILE",
+                        help="recompute mappings for an existing generated achievements.lua offline")
     parser.add_argument("--save", metavar="DIR", help="also save each raw response into DIR")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="where to write (default: %(default)s)")
     parser.add_argument("--data", default=str(DATA), help="the addon's data directory to match against")
@@ -524,6 +578,21 @@ def main(argv=None):
     if args.placeholder:
         text = render([], "nothing yet - no RetroAchievements web API key has been used to generate this file")
         ra_api.write_atomically(args.out, text)
+        return 0
+    if args.remap_lua:
+        try:
+            data = GameData(args.data)
+            sets, prev_origin = remap_existing(args.remap_lua, data, load_overrides(args.overrides))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"gen_achievements failed: {exc}", file=sys.stderr)
+            return 1
+        origin = args.origin or prev_origin
+        ra_api.write_atomically(args.out, render(sets, origin))
+        total = sum(len(s["achievements"]) for s in sets)
+        mapped = sum(1 for s in sets for a in s["achievements"] if a["map"])
+        sure = sum(1 for s in sets for a in s["achievements"] if a["map"] and a["map"]["confidence"] >= COMPLETE_AT)
+        print(f"{len(sets)} sets, {total} achievements, {mapped} mapped ({sure} at >= {COMPLETE_AT}) -> {args.out}",
+              file=sys.stderr)
         return 0
     game_ids = args.game_ids or list(ra_api.DEFAULT_GAME_IDS)
     try:
