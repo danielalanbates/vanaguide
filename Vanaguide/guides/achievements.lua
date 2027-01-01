@@ -13,8 +13,9 @@
 -- window shows it (core/ra.lua reads the launcher's snapshot) but never uses it to complete a
 -- step: a HorizonXI unlock says nothing about this character on this server.
 --
--- These guides are registered after every other guide, so the numbering `/vg list`, saved
+-- These guides are registered after the walkthrough guides, so the numbering `/vg list`, saved
 -- progress and tools/export_steps.lua rely on is unchanged for the guides before them.
+-- Rank-up mission sequels added later register after these, for the same reason.
 --
 -- Copyright (c) 2026 Bates LLC.  All rights reserved.
 
