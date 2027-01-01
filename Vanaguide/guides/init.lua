@@ -31,4 +31,8 @@ require('guides.solo_horizon')
 -- numbers, so new guides only ever go on the end.
 require('guides.achievements')
 
+-- Rank-up mission sequels, newest last so every guide above keeps its number.
+require('guides.bastok_mission_2_1')
+require('guides.windurst_mission_1_3')
+
 return true
